@@ -9,7 +9,7 @@
  *        data-width="100%"        (optional, default 100%)
  *        data-max-zoom="3"        (optional, max zoom as multiple of the image's real pixels, default 2)
  *        data-alt="Map of the Bara Kusini"></div>
- *   <script src="/path/to/sayarii-map.js"><\/script>
+ *   <script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v1/map-viewer/sayarii-map.js"><\/script>
  *
  * Any number of maps per page. Each .sayarii-map element becomes its own viewer.
  */
