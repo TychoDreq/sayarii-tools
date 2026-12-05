@@ -14,7 +14,7 @@ Open `demo.html` in a browser to try it.
      data-src="/application/files/xxxx/your-map.jpg"
      data-height="600px"
      data-alt="Map of the Bara Kusini"></div>
-<script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v3/map-viewer/sayarii-map.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v4/map-viewer/sayarii-map.js"></script>
 ```
 
 With several maps on one page, include the `<script>` line only once.
@@ -26,8 +26,8 @@ With several maps on one page, include the `<script>` line only once.
 | `data-src` | required | Address of the map image |
 | `data-height` | `500px` | Height of the map frame |
 | `data-width` | `100%` | Width of the map frame (`100%`, `800px`…) |
-| `data-max-zoom` | `2` | How far in you can zoom on computers, as a multiple of the image's real pixels |
-| `data-max-zoom-touch` | `1` | The same limit on phones and tablets, kept low to save memory |
+| `data-max-zoom` | `2` | How far in you can zoom, as a multiple of the image's real pixels |
+| `data-max-zoom-touch` | same as `data-max-zoom` | Optional different limit for phones and tablets |
 | `data-zoom` | `1` | Starting zoom: `1` is the whole map, `2` twice as close, and so on |
 | `data-center` | middle | Starting centre: a grid cell (`"F7"`) or percent across, down (`"62,40"`) |
 | `data-grid` | none | Adds a grid of columns × rows (`"12x8"` = columns A–L, rows 1–8) and a grid button |
@@ -41,7 +41,9 @@ A grid-cell centre uses the map's `data-grid`. Without one, cells are counted on
 
 ## Image size and phones
 
-Phones and tablets (especially iPhone and iPad) have limited graphics memory. Keep map images **under about 16 megapixels**, for example **4096 px on the long side** (4096 × 2731). Larger images can crash the page on iOS. In setup mode the viewer shows a warning when an image is too big, and it always notes it in the browser console.
+The viewer paints the map onto a screen-sized canvas, copying only the part of the image in view, so large maps work on iPhone and iPad with full zoom. The one real cost is holding the picture itself in memory (about 4 bytes per pixel), so maps up to roughly **40 megapixels** are comfortable. Setup mode warns, and the browser console notes, when an image is larger.
+
+Each map's image downloads only when the map scrolls near the screen. Pages with several maps stay light, and a map hidden with `display: none` (for example, a theme's responsive hide classes) never downloads its image.
 
 ## Setting a starting view (setup mode)
 
@@ -66,6 +68,7 @@ Phones and tablets (especially iPhone and iPad) have limited graphics memory. Ke
 
 ## Versions
 
+- **v4:** canvas drawing: full zoom on phones and tablets with large maps (up to about 40 MP); images load only when the map is near the screen; sharper, smoother zoom animation
 - **v3:** fixes crashes on iPhone and iPad: the image is sized to what's on screen, the zoom transform is only used mid-gesture, zoom on touch devices is capped at the image's real pixels, and oversized images trigger a warning
 - **v2:** starting zoom and centre, grid overlay, setup mode, full screen keeps your place
 - **v1:** zoom, pan, fit and full screen
