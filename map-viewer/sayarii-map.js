@@ -1,5 +1,5 @@
 /*!
- * Sayarii Map Viewer v5
+ * Sayarii Map Viewer v6
  * Drop-in zoomable / pannable image map. No dependencies.
  * https://github.com/TychoDreq/sayarii-tools
  *
@@ -15,9 +15,11 @@
  *        data-center="F7"           (optional, starting centre: a grid cell like "F7", or percent across,down like "62,40")
  *        data-grid="12x8"           (optional, grid of columns x rows; adds a grid on/off button)
  *        data-grid-show="true"      (optional, show the grid when the map loads)
+ *        data-grid-inset="0.3%"     (optional, where the grid sits inside the image: one value for all sides,
+ *                                    two for "across down", four for "left top right bottom"; % or px)
  *        data-setup="true"          (optional, shows the current view's code to copy; remove when done)
  *        data-alt="Map of the Bara Kusini"></div>
- *   <script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v5/map-viewer/sayarii-map.js"><\/script>
+ *   <script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v6/map-viewer/sayarii-map.js"><\/script>
  *
  * Any number of maps per page. Each .sayarii-map element becomes its own viewer.
  *
@@ -74,6 +76,20 @@
   }
   var raf = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
 
+  // "50px", "0.3%", "50" (px) -> { v, pct }. Order: left, top, right, bottom.
+  // One value = all sides; two = across, down; three = left, top, right; four = left, top, right, bottom.
+  function parseInset(str) {
+    var parts = (str || '').trim().split(/[\s,]+/).filter(Boolean).map(function (t) {
+      var m = /^(-?[\d.]+)\s*(%|px)?$/i.exec(t);
+      return m ? { v: parseFloat(m[1]), pct: m[2] === '%' } : { v: 0, pct: false };
+    });
+    if (!parts.length) return null;
+    if (parts.length === 1) return [parts[0], parts[0], parts[0], parts[0]];
+    if (parts.length === 2) return [parts[0], parts[1], parts[0], parts[1]];
+    if (parts.length === 3) return [parts[0], parts[1], parts[2], parts[1]];
+    return parts.slice(0, 4);
+  }
+
   // Column letters like a spreadsheet: A..Z, AA, AB...
   function colName(i) {
     var s = '';
@@ -112,6 +128,7 @@
     // Grid: "12x8" = 12 columns (A-L) by 8 rows (1-8).
     var g = /^\s*(\d+)\s*[x\u00d7,]\s*(\d+)\s*$/i.exec(d.grid || '');
     this.grid = g ? { cols: Math.max(1, +g[1]), rows: Math.max(1, +g[2]) } : null;
+    this.inset = parseInset(d.gridInset);
 
     // Starting view.
     this.home = this.parseView(d.zoom, d.center);
@@ -203,8 +220,7 @@
       var grid = this.grid || { cols: 10, rows: 10 };
       var col = clamp(colIndex(cell[1]), 0, grid.cols - 1);
       var row = clamp(parseInt(cell[2], 10) - 1, 0, grid.rows - 1);
-      v.px = (col + 0.5) / grid.cols;
-      v.py = (row + 0.5) / grid.rows;
+      v.cell = { col: col, row: row, cols: grid.cols, rows: grid.rows };
     } else if (pct) {
       v.px = clamp(parseFloat(pct[1]) / 100, 0, 1);
       v.py = clamp(parseFloat(pct[2]) / 100, 0, 1);
@@ -349,9 +365,22 @@
     if (this.setup) this.updateSetup();
   };
 
+  // The part of the image the grid covers, as 0-1 fractions: { x0, y0, x1, y1 }.
+  // Pixel insets are measured on the image that is loaded, so use % when a mobile copy is used.
+  SayariiMap.prototype.gridArea = function () {
+    var a = { x0: 0, y0: 0, x1: 1, y1: 1 }, ins = this.inset, self = this;
+    if (!ins || !this.nw) return a;
+    function f(item, size) { return item.pct ? item.v / 100 : item.v / size; }
+    a.x0 = f(ins[0], self.nw); a.y0 = f(ins[1], self.nh);
+    a.x1 = 1 - f(ins[2], self.nw); a.y1 = 1 - f(ins[3], self.nh);
+    if (a.x1 <= a.x0 || a.y1 <= a.y0) return { x0: 0, y0: 0, x1: 1, y1: 1 };
+    return a;
+  };
+
   SayariiMap.prototype.drawGrid = function (s) {
-    var ctx = this.ctx, g = this.grid, k = this.scale;
-    var W = this.nw * k, H = this.nh * k, cw = W / g.cols, ch = H / g.rows, ox = this.x, oy = this.y;
+    var ctx = this.ctx, g = this.grid, k = this.scale, a = this.gridArea();
+    var W = (a.x1 - a.x0) * this.nw * k, H = (a.y1 - a.y0) * this.nh * k;
+    var cw = W / g.cols, ch = H / g.rows, ox = this.x + a.x0 * this.nw * k, oy = this.y + a.y0 * this.nh * k;
     var i, j, X, Y;
 
     ctx.beginPath();
@@ -393,13 +422,26 @@
     var z = round1(v.zoom), x = round1(v.px * 100), y = round1(v.py * 100);
     var cell = '';
     if (this.grid) {
-      cell = colName(Math.min(this.grid.cols - 1, Math.floor(v.px * this.grid.cols))) +
-        (Math.min(this.grid.rows - 1, Math.floor(v.py * this.grid.rows)) + 1);
+      var a = this.gridArea();
+      var fx = (v.px - a.x0) / (a.x1 - a.x0), fy = (v.py - a.y0) / (a.y1 - a.y0);
+      if (fx >= 0 && fx < 1 && fy >= 0 && fy < 1) {
+        cell = colName(Math.floor(fx * this.grid.cols)) + (Math.floor(fy * this.grid.rows) + 1);
+      } else cell = 'outside grid';
     }
     this.setupText.textContent = 'Setup: centre ' + (cell ? cell + ' \u00b7 ' : '') + x + '%, ' + y + '% \u00b7 zoom ' + z;
     this.setupCode.textContent = 'data-zoom="' + z + '" data-center="' + x + ',' + y + '"';
+    var notes = [];
+    if (this.inset && this.inset.some(function (i) { return !i.pct; })) {
+      var a = this.gridArea(), r3 = function (n) { return Math.round(n * 1000) / 1000; };
+      notes.push('Grid inset as percentages (works with a mobile copy too): data-grid-inset="' +
+        r3(a.x0 * 100) + '% ' + r3(a.y0 * 100) + '% ' + r3((1 - a.x1) * 100) + '% ' + r3((1 - a.y1) * 100) + '%"');
+    }
+    if (notes.length || this.tooBig) {
+      this.setupWarn.textContent = notes.join(' ');
+      this.setupWarn.style.display = '';
+    }
     if (this.tooBig) {
-      this.setupWarn.textContent = 'Warning: this image is ' + this.nw + ' \u00d7 ' + this.nh + ' px (' +
+      this.setupWarn.textContent = (notes.length ? notes.join(' ') + ' ' : '') + 'Warning: this image is ' + this.nw + ' \u00d7 ' + this.nh + ' px (' +
         round1(this.nw * this.nh / 1e6) + ' MP). Over about 40 MP may struggle on phones and tablets; add a smaller data-src-mobile copy.';
       this.setupWarn.style.display = '';
     }
@@ -448,6 +490,12 @@
   SayariiMap.prototype.setView = function (v, anim) {
     if (!this.ready) return;
     var self = this;
+    if (v.cell) {
+      var a = this.gridArea(), c = v.cell;
+      v = { zoom: v.zoom,
+        px: a.x0 + (c.col + 0.5) / c.cols * (a.x1 - a.x0),
+        py: a.y0 + (c.row + 0.5) / c.rows * (a.y1 - a.y0) };
+    }
     function change() {
       var s = self.size(), L = self.limits();
       self.scale = clamp(self.fitScale() * v.zoom, L.min, L.max);

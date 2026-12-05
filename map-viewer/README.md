@@ -14,7 +14,7 @@ Open `demo.html` in a browser to try it.
      data-src="/application/files/xxxx/your-map.jpg"
      data-height="600px"
      data-alt="Map of the Bara Kusini"></div>
-<script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v5/map-viewer/sayarii-map.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v6/map-viewer/sayarii-map.js"></script>
 ```
 
 With several maps on one page, include the `<script>` line only once.
@@ -33,6 +33,7 @@ With several maps on one page, include the `<script>` line only once.
 | `data-center` | middle | Starting centre: a grid cell (`"F7"`) or percent across, down (`"62,40"`) |
 | `data-grid` | none | Adds a grid of columns × rows (`"12x8"` = columns A–L, rows 1–8) and a grid button |
 | `data-grid-show` | off | `"true"` shows the grid when the map loads |
+| `data-grid-inset` | none | Where the grid sits inside the image, to line it up with a grid drawn on the map (see below) |
 | `data-setup` | off | `"true"` turns on setup mode (see below) |
 | `data-alt` | `Map` | Description for screen readers |
 
@@ -47,6 +48,16 @@ The viewer paints the map onto a screen-sized canvas, copying only the part of t
 For very large maps, add a smaller copy for phones and tablets with `data-src-mobile`. Computers get the full image, phones and tablets the smaller one. Make it the **same shape** as the main image (just scaled down, for example 2731 × 4096 from 4096 × 6144), so starting views and grid cells land in the same place on both. Keep it under about 16 MP.
 
 Each map's image downloads only when the map scrolls near the screen. Pages with several maps stay light, and a map hidden with `display: none` (for example, a theme's responsive hide classes) never downloads its image.
+
+## Matching a grid drawn on the map
+
+If the map has its own grid inside a border, set `data-grid` to the same columns × rows and use `data-grid-inset` to say how far the grid starts from the image's edges:
+
+- `data-grid-inset="50px"`: the same on all four sides
+- `data-grid-inset="50px 40px"`: across (left and right), then down (top and bottom)
+- `data-grid-inset="50px 40px 60px 45px"`: left, top, right, bottom
+
+Values can be `px` or `%`. Pixels are measured on the image that's loaded, so **use `%` when the map has a `data-src-mobile` copy**. In setup mode, the viewer shows your pixel inset converted to percentages, ready to copy. Grid-cell centres (`data-center="F7"`) follow the inset.
 
 ## Setting a starting view (setup mode)
 
@@ -71,6 +82,7 @@ Each map's image downloads only when the map scrolls near the screen. Pages with
 
 ## Versions
 
+- **v6:** `data-grid-inset` lines the grid up with one drawn on the map
 - **v5:** `data-src-mobile` loads a smaller copy of the map on phones and tablets
 - **v4:** canvas drawing: full zoom on phones and tablets with large maps (up to about 40 MP); images load only when the map is near the screen; sharper, smoother zoom animation
 - **v3:** fixes crashes on iPhone and iPad: the image is sized to what's on screen, the zoom transform is only used mid-gesture, zoom on touch devices is capped at the image's real pixels, and oversized images trigger a warning
