@@ -14,7 +14,7 @@ Open `demo.html` in a browser to try it.
      data-src="/application/files/xxxx/your-map.jpg"
      data-height="600px"
      data-alt="Map of the Bara Kusini"></div>
-<script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v2/map-viewer/sayarii-map.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v3/map-viewer/sayarii-map.js"></script>
 ```
 
 With several maps on one page, include the `<script>` line only once.
@@ -26,7 +26,8 @@ With several maps on one page, include the `<script>` line only once.
 | `data-src` | required | Address of the map image |
 | `data-height` | `500px` | Height of the map frame |
 | `data-width` | `100%` | Width of the map frame (`100%`, `800px`…) |
-| `data-max-zoom` | `2` | How far in you can zoom, as a multiple of the image's real pixels |
+| `data-max-zoom` | `2` | How far in you can zoom on computers, as a multiple of the image's real pixels |
+| `data-max-zoom-touch` | `1` | The same limit on phones and tablets, kept low to save memory |
 | `data-zoom` | `1` | Starting zoom: `1` is the whole map, `2` twice as close, and so on |
 | `data-center` | middle | Starting centre: a grid cell (`"F7"`) or percent across, down (`"62,40"`) |
 | `data-grid` | none | Adds a grid of columns × rows (`"12x8"` = columns A–L, rows 1–8) and a grid button |
@@ -37,6 +38,10 @@ With several maps on one page, include the `<script>` line only once.
 Zoom and centre are proportions of the image, not pixels, so they keep working when you upload a larger or updated version of the map. Near the map's edges the viewer won't show empty space, so a centre close to an edge may sit slightly off-middle.
 
 A grid-cell centre uses the map's `data-grid`. Without one, cells are counted on a 10 × 10 grid.
+
+## Image size and phones
+
+Phones and tablets (especially iPhone and iPad) have limited graphics memory. Keep map images **under about 16 megapixels**, for example **4096 px on the long side** (4096 × 2731). Larger images can crash the page on iOS. In setup mode the viewer shows a warning when an image is too big, and it always notes it in the browser console.
 
 ## Setting a starting view (setup mode)
 
@@ -61,5 +66,6 @@ A grid-cell centre uses the map's `data-grid`. Without one, cells are counted on
 
 ## Versions
 
+- **v3:** fixes crashes on iPhone and iPad: the image is sized to what's on screen, the zoom transform is only used mid-gesture, zoom on touch devices is capped at the image's real pixels, and oversized images trigger a warning
 - **v2:** starting zoom and centre, grid overlay, setup mode, full screen keeps your place
 - **v1:** zoom, pan, fit and full screen

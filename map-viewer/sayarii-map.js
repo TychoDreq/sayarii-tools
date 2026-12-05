@@ -1,33 +1,42 @@
 /*!
- * Sayarii Map Viewer v2
+ * Sayarii Map Viewer v3
  * Drop-in zoomable / pannable image map. No dependencies.
  * https://github.com/TychoDreq/sayarii-tools
  *
  * Usage:
  *   <div class="sayarii-map"
  *        data-src="/application/files/xxxx/map.jpg"
- *        data-height="600px"      (optional, default 500px)
- *        data-width="100%"        (optional, default 100%)
- *        data-max-zoom="3"        (optional, max zoom as multiple of the image's real pixels, default 2)
- *        data-zoom="2.5"          (optional, starting zoom: 1 = whole map, 2 = twice as close...)
- *        data-center="F7"         (optional, starting centre: a grid cell like "F7", or percent across,down like "62,40")
- *        data-grid="12x8"         (optional, grid of columns x rows; adds a grid on/off button)
- *        data-grid-show="true"    (optional, show the grid when the map loads)
- *        data-setup="true"        (optional, shows the current view's code to copy; remove when done)
+ *        data-height="600px"        (optional, default 500px)
+ *        data-width="100%"          (optional, default 100%)
+ *        data-max-zoom="2"          (optional, max zoom on computers, as a multiple of the image's real pixels, default 2)
+ *        data-max-zoom-touch="1"    (optional, max zoom on phones and tablets, default 1)
+ *        data-zoom="2.5"            (optional, starting zoom: 1 = whole map, 2 = twice as close...)
+ *        data-center="F7"           (optional, starting centre: a grid cell like "F7", or percent across,down like "62,40")
+ *        data-grid="12x8"           (optional, grid of columns x rows; adds a grid on/off button)
+ *        data-grid-show="true"      (optional, show the grid when the map loads)
+ *        data-setup="true"          (optional, shows the current view's code to copy; remove when done)
  *        data-alt="Map of the Bara Kusini"></div>
- *   <script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v2/map-viewer/sayarii-map.js"><\/script>
+ *   <script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v3/map-viewer/sayarii-map.js"><\/script>
  *
  * Any number of maps per page. Each .sayarii-map element becomes its own viewer.
+ *
+ * Memory: the image element is sized to what is on screen, and a CSS transform is used
+ * only while a zoom or drag is in progress, then folded back into the element's size.
+ * This keeps graphics memory low enough for iPhone and iPad.
  */
 (function () {
   'use strict';
+
+  // Pictures over this many pixels risk running phones and tablets out of memory.
+  var SAFE_PIXELS = 16.7e6;
 
   var CSS = [
     '.sm-root{position:relative;overflow:hidden;background:#1d1a16;border-radius:8px;user-select:none;-webkit-user-select:none;box-sizing:border-box;max-width:100%}',
     '.sm-view{position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:none}',
     '.sm-view.sm-drag{cursor:grabbing}',
-    '.sm-img,.sm-layer{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;pointer-events:none}',
-    '.sm-img{max-width:none!important;-webkit-user-drag:none}',
+    '.sm-img,.sm-layer{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none}',
+    '.sm-moving .sm-img,.sm-moving .sm-layer{will-change:transform}',
+    '.sm-img{max-width:none!important;max-height:none!important;-webkit-user-drag:none}',
     '.sm-anim .sm-img,.sm-anim .sm-layer{transition:transform .3s ease-out}',
     '.sm-layer{display:none}',
     '.sm-grid-on .sm-layer{display:block}',
@@ -42,6 +51,7 @@
     '.sm-setup{position:absolute;left:10px;bottom:10px;right:56px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;background:rgba(29,26,22,.88);color:#fff6e4;font:13px/1.4 system-ui,sans-serif;padding:8px 10px;border-radius:6px;z-index:2;user-select:text;-webkit-user-select:text}',
     '.sm-setup code{font:12px ui-monospace,Menlo,Consolas,monospace;color:#f3d9a4;overflow-wrap:anywhere}',
     '.sm-setup button{border:0;border-radius:4px;background:#f3d9a4;color:#2b2118;font:600 12px system-ui,sans-serif;padding:5px 10px;cursor:pointer}',
+    '.sm-warn{flex-basis:100%;color:#ffb38a}',
     '.sm-cross{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;pointer-events:none;z-index:1}',
     '.sm-cross:before,.sm-cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 0 1px #2b2118}',
     '.sm-cross:before{left:10px;top:0;width:2px;height:22px}',
@@ -61,6 +71,10 @@
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   function round1(v) { return Math.round(v * 10) / 10; }
   function isTrue(v) { return v !== undefined && v !== 'false' && v !== '0'; }
+  function isTouchDevice() {
+    return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+      (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || '')); // iPad reporting as a Mac
+  }
 
   // Column letters like a spreadsheet: A..Z, AA, AB...
   function colName(i) {
@@ -84,13 +98,17 @@
   function SayariiMap(el) {
     var d = el.dataset;
     this.el = el;
-    this.maxZoom = parseFloat(d.maxZoom || '2');
-    this.scale = 1; this.x = 0; this.y = 0;
+    this.touch = isTouchDevice();
+    this.maxZoom = this.touch ? parseFloat(d.maxZoomTouch || '1') : parseFloat(d.maxZoom || '2');
+    if (!(this.maxZoom > 0)) this.maxZoom = 1;
+    this.scale = 1;   // on-screen pixels per image pixel
+    this.cs = 0;      // scale the image element is currently sized at ("committed")
+    this.x = 0; this.y = 0;
     this.pointers = {};
     this.ready = false;
 
     // Grid: "12x8" = 12 columns (A-L) by 8 rows (1-8).
-    var g = /^\s*(\d+)\s*[x×,]\s*(\d+)\s*$/i.exec(d.grid || '');
+    var g = /^\s*(\d+)\s*[x\u00d7,]\s*(\d+)\s*$/i.exec(d.grid || '');
     this.grid = g ? { cols: Math.max(1, +g[1]), rows: Math.max(1, +g[2]) } : null;
 
     // Starting view.
@@ -108,11 +126,12 @@
     this.img.className = 'sm-img';
     this.img.alt = d.alt || 'Map';
     this.img.draggable = false;
+    this.img.decoding = 'async';
     this.layer = document.createElement('div');
     this.layer.className = 'sm-layer';
     this.msg = document.createElement('div');
     this.msg.className = 'sm-msg';
-    this.msg.textContent = 'Loading map…';
+    this.msg.textContent = 'Loading map\u2026';
     this.view.appendChild(this.img);
     this.view.appendChild(this.layer);
     el.appendChild(this.view);
@@ -128,6 +147,11 @@
       self.nh = self.img.naturalHeight;
       self.msg.style.display = 'none';
       self.ready = true;
+      self.tooBig = self.nw * self.nh > SAFE_PIXELS;
+      if (self.tooBig && window.console) {
+        console.warn('Sayarii Map Viewer: ' + d.src + ' is ' + self.nw + ' x ' + self.nh +
+          ' pixels. Maps over about 16 megapixels can crash phones and tablets; 4096 px on the long side is safe.');
+      }
       if (self.grid) self.buildGrid();
       self.goHome(false);
     };
@@ -190,6 +214,9 @@
     bar.className = 'sm-setup';
     this.setupText = document.createElement('span');
     this.setupCode = document.createElement('code');
+    this.setupWarn = document.createElement('span');
+    this.setupWarn.className = 'sm-warn';
+    this.setupWarn.style.display = 'none';
     var copy = document.createElement('button');
     copy.type = 'button';
     copy.textContent = 'Copy';
@@ -198,29 +225,31 @@
       e.stopPropagation();
       var text = self.setupCode.textContent;
       function done() { copy.textContent = 'Copied!'; setTimeout(function () { copy.textContent = 'Copy'; }, 1200); }
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done, function () { fallback(); });
-      } else fallback();
       function fallback() {
         var t = document.createElement('textarea');
         t.value = text; document.body.appendChild(t); t.select();
         try { document.execCommand('copy'); done(); } catch (err) { /* select manually */ }
         document.body.removeChild(t);
       }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback);
+      } else fallback();
     });
     bar.appendChild(this.setupText);
     bar.appendChild(this.setupCode);
     bar.appendChild(copy);
+    bar.appendChild(this.setupWarn);
     this.el.appendChild(bar);
   };
 
+  // The grid layer is sized like the image; lines scale with it, labels are placed by percentage.
   SayariiMap.prototype.buildGrid = function () {
     var g = this.grid, W = this.nw, H = this.nh;
     var cw = W / g.cols, ch = H / g.rows;
     var lines = '';
     for (var i = 1; i < g.cols; i++) lines += 'M' + (i * cw) + ' 0V' + H;
     for (var j = 1; j < g.rows; j++) lines += 'M0 ' + (j * ch) + 'H' + W;
-    var path = lines ? lines : 'M0 0';
+    var path = lines || 'M0 0';
     var html = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' +
       '<path d="' + path + '" stroke="rgba(255,250,240,.7)" stroke-width="3" vector-effect="non-scaling-stroke" fill="none"/>' +
       '<path d="' + path + '" stroke="rgba(43,33,24,.75)" stroke-width="1" vector-effect="non-scaling-stroke" fill="none"/>' +
@@ -228,11 +257,10 @@
       '</svg>';
     for (var r = 0; r < g.rows; r++) {
       for (var c = 0; c < g.cols; c++) {
-        html += '<span class="sm-lbl" style="left:' + (c * cw) + 'px;top:' + (r * ch) + 'px">' + colName(c) + (r + 1) + '</span>';
+        html += '<span class="sm-lbl" style="left:' + (c / g.cols * 100) + '%;top:' + (r / g.rows * 100) + '%">' +
+          colName(c) + (r + 1) + '</span>';
       }
     }
-    this.layer.style.width = W + 'px';
-    this.layer.style.height = H + 'px';
     this.layer.innerHTML = html;
   };
 
@@ -268,15 +296,44 @@
     this.y = ih <= s.h ? (s.h - ih) / 2 : clamp(this.y, s.h - ih, 0);
   };
 
+  // Draw the current view. Between commits, the difference in zoom is a temporary CSS scale.
   SayariiMap.prototype.apply = function () {
+    if (!this.cs) return;
     this.constrain();
-    var t = 'translate(' + this.x + 'px,' + this.y + 'px) scale(' + this.scale + ')';
+    var k = this.scale / this.cs;
+    var t = 'translate(' + this.x + 'px,' + this.y + 'px)' + (Math.abs(k - 1) > 1e-6 ? ' scale(' + k + ')' : '');
     this.img.style.transform = t;
     if (this.grid) {
       this.layer.style.transform = t;
-      this.layer.style.setProperty('--inv', 1 / this.scale);
+      this.layer.style.setProperty('--inv', 1 / k);
     }
     if (this.setup) this.updateSetup();
+  };
+
+  // Fold the temporary scale into the element's real size, so nothing larger than needed is kept in memory.
+  SayariiMap.prototype.commit = function () {
+    clearTimeout(this._commitT);
+    this.el.classList.remove('sm-moving');
+    if (!this.ready) return;
+    if (this.cs !== this.scale) {
+      this.cs = this.scale;
+      var w = (this.nw * this.cs) + 'px', h = (this.nh * this.cs) + 'px';
+      this.img.style.width = w; this.img.style.height = h;
+      if (this.grid) { this.layer.style.width = w; this.layer.style.height = h; }
+    }
+    this.apply();
+  };
+
+  SayariiMap.prototype.commitSoon = function (ms) {
+    var self = this;
+    clearTimeout(this._commitT);
+    this._commitT = setTimeout(function () {
+      if (!Object.keys(self.pointers).length) self.commit();
+    }, ms);
+  };
+
+  SayariiMap.prototype.moving = function () {
+    this.el.classList.add('sm-moving');
   };
 
   // Current view as { zoom, px, py }.
@@ -301,27 +358,38 @@
         cell = colName(Math.min(self.grid.cols - 1, Math.floor(v.px * self.grid.cols))) +
           (Math.min(self.grid.rows - 1, Math.floor(v.py * self.grid.rows)) + 1);
       }
-      self.setupText.textContent = 'Setup: centre ' + (cell ? cell + ' · ' : '') + x + '%, ' + y + '% · zoom ' + z;
+      self.setupText.textContent = 'Setup: centre ' + (cell ? cell + ' \u00b7 ' : '') + x + '%, ' + y + '% \u00b7 zoom ' + z;
       self.setupCode.textContent = 'data-zoom="' + z + '" data-center="' + x + ',' + y + '"';
+      if (self.tooBig) {
+        self.setupWarn.textContent = 'Warning: this image is ' + self.nw + ' \u00d7 ' + self.nh + ' px (' +
+          round1(self.nw * self.nh / 1e6) + ' MP). Over about 16 MP can crash phones and tablets; resize to 4096 px on the long side.';
+        self.setupWarn.style.display = '';
+      }
     });
   };
 
   SayariiMap.prototype.animate = function () {
-    var el = this.el;
+    var self = this, el = this.el;
+    clearTimeout(this._commitT);
     el.classList.add('sm-anim');
+    this.moving();
     clearTimeout(this._animT);
-    this._animT = setTimeout(function () { el.classList.remove('sm-anim'); }, 320);
+    this._animT = setTimeout(function () {
+      el.classList.remove('sm-anim');
+      self.commit();
+    }, 320);
   };
 
   // Show a view: zoom (1 = whole map) centred on px, py (0-1 fractions of the image).
   SayariiMap.prototype.setView = function (v, anim) {
     if (!this.ready) return;
-    if (anim) this.animate();
     var s = this.size(), L = this.limits();
+    if (!this.cs) { this.cs = -1; } // force first commit
     this.scale = clamp(this.fitScale() * v.zoom, L.min, L.max);
     this.x = s.w / 2 - v.px * this.nw * this.scale;
     this.y = s.h / 2 - v.py * this.nh * this.scale;
-    this.apply();
+    if (anim && this.cs > 0) { this.animate(); this.apply(); }
+    else this.commit();
   };
 
   SayariiMap.prototype.fit = function (anim) {
@@ -371,10 +439,12 @@
     v.addEventListener('wheel', function (e) {
       if (!self.ready) return;
       e.preventDefault();
+      self.moving();
       var p = self.local(e);
       // Normalise trackpads (small deltas) and mouse wheels (big deltas).
       var dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
       self.zoomAt(Math.exp(-dy * 0.0015), p.x, p.y);
+      self.commitSoon(150);
     }, { passive: false });
 
     v.addEventListener('dblclick', function (e) {
@@ -390,6 +460,8 @@
       v.setPointerCapture(e.pointerId);
       self.pointers[e.pointerId] = self.local(e);
       v.classList.add('sm-drag');
+      self.moving();
+      clearTimeout(self._commitT);
       // Double-tap to zoom on touch screens.
       if (e.pointerType === 'touch' && Object.keys(self.pointers).length === 1) {
         var now = Date.now();
@@ -431,7 +503,10 @@
     function end(e) {
       delete self.pointers[e.pointerId];
       self.gesture = null;
-      if (!Object.keys(self.pointers).length) v.classList.remove('sm-drag');
+      if (!Object.keys(self.pointers).length) {
+        v.classList.remove('sm-drag');
+        if (!self.el.classList.contains('sm-anim')) self.commitSoon(60);
+      }
     }
     v.addEventListener('pointerup', end);
     v.addEventListener('pointercancel', end);
@@ -443,9 +518,11 @@
     // Keep things sensible when the frame changes size (window resize, rotation, full screen).
     if (window.ResizeObserver) {
       new ResizeObserver(function () {
-        if (!self.ready) return;
+        if (!self.ready || !self.cs) return;
         var L = self.limits();
         if (self.scale < L.min) self.scale = L.min;
+        if (self.scale > L.max) self.scale = L.max;
+        self.commit();
         self.apply();
       }).observe(this.el);
     }
