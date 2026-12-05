@@ -1,11 +1,12 @@
 /*!
- * Sayarii Map Viewer v4
+ * Sayarii Map Viewer v5
  * Drop-in zoomable / pannable image map. No dependencies.
  * https://github.com/TychoDreq/sayarii-tools
  *
  * Usage:
  *   <div class="sayarii-map"
  *        data-src="/application/files/xxxx/map.jpg"
+ *        data-src-mobile="/application/files/xxxx/map-small.jpg"  (optional, smaller copy loaded on phones and tablets)
  *        data-height="600px"        (optional, default 500px)
  *        data-width="100%"          (optional, default 100%)
  *        data-max-zoom="2"          (optional, max zoom as a multiple of the image's real pixels, default 2)
@@ -16,7 +17,7 @@
  *        data-grid-show="true"      (optional, show the grid when the map loads)
  *        data-setup="true"          (optional, shows the current view's code to copy; remove when done)
  *        data-alt="Map of the Bara Kusini"></div>
- *   <script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v4/map-viewer/sayarii-map.js"><\/script>
+ *   <script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v5/map-viewer/sayarii-map.js"><\/script>
  *
  * Any number of maps per page. Each .sayarii-map element becomes its own viewer.
  *
@@ -94,10 +95,13 @@
 
   function SayariiMap(el) {
     var d = el.dataset;
+    var touch = isTouchDevice();
     this.el = el;
-    this.src = d.src;
+    // Phones and tablets get the smaller copy when one is given. Zoom and centre are
+    // proportions of the image, so both copies should have the same shape.
+    this.src = touch && d.srcMobile ? d.srcMobile : d.src;
     var desk = parseFloat(d.maxZoom || '2');
-    this.maxZoom = isTouchDevice() && d.maxZoomTouch ? parseFloat(d.maxZoomTouch) : desk;
+    this.maxZoom = touch && d.maxZoomTouch ? parseFloat(d.maxZoomTouch) : desk;
     if (!(this.maxZoom > 0)) this.maxZoom = 2;
     this.scale = 1;   // on-screen (CSS) pixels per image pixel
     this.x = 0; this.y = 0;
@@ -165,8 +169,8 @@
         self.ready = true;
         self.tooBig = self.nw * self.nh > LARGE_PIXELS;
         if (self.tooBig && window.console) {
-          console.warn('Sayarii Map Viewer: ' + d.src + ' is ' + self.nw + ' x ' + self.nh +
-            ' pixels. Maps over about 40 megapixels may struggle on phones and tablets.');
+          console.warn('Sayarii Map Viewer: ' + self.src + ' is ' + self.nw + ' x ' + self.nh +
+            ' pixels. Maps over about 40 megapixels may struggle on phones and tablets; add a smaller data-src-mobile copy.');
         }
         self.resize();
         self.place();
@@ -396,7 +400,7 @@
     this.setupCode.textContent = 'data-zoom="' + z + '" data-center="' + x + ',' + y + '"';
     if (this.tooBig) {
       this.setupWarn.textContent = 'Warning: this image is ' + this.nw + ' \u00d7 ' + this.nh + ' px (' +
-        round1(this.nw * this.nh / 1e6) + ' MP). Over about 40 MP may struggle on phones and tablets.';
+        round1(this.nw * this.nh / 1e6) + ' MP). Over about 40 MP may struggle on phones and tablets; add a smaller data-src-mobile copy.';
       this.setupWarn.style.display = '';
     }
   };

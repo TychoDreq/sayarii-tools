@@ -14,7 +14,7 @@ Open `demo.html` in a browser to try it.
      data-src="/application/files/xxxx/your-map.jpg"
      data-height="600px"
      data-alt="Map of the Bara Kusini"></div>
-<script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v4/map-viewer/sayarii-map.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v5/map-viewer/sayarii-map.js"></script>
 ```
 
 With several maps on one page, include the `<script>` line only once.
@@ -24,6 +24,7 @@ With several maps on one page, include the `<script>` line only once.
 | Attribute | Default | What it does |
 |-----------|---------|--------------|
 | `data-src` | required | Address of the map image |
+| `data-src-mobile` | none | Smaller copy of the map for phones and tablets (same shape as the main image) |
 | `data-height` | `500px` | Height of the map frame |
 | `data-width` | `100%` | Width of the map frame (`100%`, `800px`…) |
 | `data-max-zoom` | `2` | How far in you can zoom, as a multiple of the image's real pixels |
@@ -42,6 +43,8 @@ A grid-cell centre uses the map's `data-grid`. Without one, cells are counted on
 ## Image size and phones
 
 The viewer paints the map onto a screen-sized canvas, copying only the part of the image in view, so large maps work on iPhone and iPad with full zoom. The one real cost is holding the picture itself in memory (about 4 bytes per pixel), so maps up to roughly **40 megapixels** are comfortable. Setup mode warns, and the browser console notes, when an image is larger.
+
+For very large maps, add a smaller copy for phones and tablets with `data-src-mobile`. Computers get the full image, phones and tablets the smaller one. Make it the **same shape** as the main image (just scaled down, for example 2731 × 4096 from 4096 × 6144), so starting views and grid cells land in the same place on both. Keep it under about 16 MP.
 
 Each map's image downloads only when the map scrolls near the screen. Pages with several maps stay light, and a map hidden with `display: none` (for example, a theme's responsive hide classes) never downloads its image.
 
@@ -68,6 +71,7 @@ Each map's image downloads only when the map scrolls near the screen. Pages with
 
 ## Versions
 
+- **v5:** `data-src-mobile` loads a smaller copy of the map on phones and tablets
 - **v4:** canvas drawing: full zoom on phones and tablets with large maps (up to about 40 MP); images load only when the map is near the screen; sharper, smoother zoom animation
 - **v3:** fixes crashes on iPhone and iPad: the image is sized to what's on screen, the zoom transform is only used mid-gesture, zoom on touch devices is capped at the image's real pixels, and oversized images trigger a warning
 - **v2:** starting zoom and centre, grid overlay, setup mode, full screen keeps your place
