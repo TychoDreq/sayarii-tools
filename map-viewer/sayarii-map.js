@@ -1,5 +1,5 @@
 /*!
- * Sayarii Map Viewer v7
+ * Sayarii Map Viewer v8
  * Drop-in zoomable / pannable image map. No dependencies.
  * https://github.com/TychoDreq/sayarii-tools
  *
@@ -21,7 +21,7 @@
  *                                    across then down; one value moves both)
  *        data-setup="true"          (optional, shows the current view's code to copy; remove when done)
  *        data-alt="Map of the Bara Kusini"></div>
- *   <script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v7/map-viewer/sayarii-map.js"><\/script>
+ *   <script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v8/map-viewer/sayarii-map.js"><\/script>
  *
  * Any number of maps per page. Each .sayarii-map element becomes its own viewer.
  *
@@ -29,6 +29,8 @@
  * image that is in view. Nothing larger than the screen is ever kept as a graphics layer, so
  * large maps work on iPhone and iPad. The image is only downloaded once the map is (nearly)
  * on screen, so maps hidden with display:none (for example, theme "hide-small" classes) cost nothing.
+ * Maps that use the same image share one copy, and a map scrolled far off screen lets go of its
+ * image until it comes back, so pages with many maps stay within phone memory.
  */
 (function () {
   'use strict';
@@ -111,6 +113,48 @@
   var ICON_HOME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/></svg>';
   var ICON_GRID = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="4" width="16" height="16"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/></svg>';
 
+  // One decoded image per address, shared by every map that uses it.
+  var images = {};
+  var BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+
+  function acquireImage(src, done, fail) {
+    var e = images[src];
+    if (!e) {
+      e = images[src] = { img: new Image(), users: 0, ready: false, failed: false, waiting: [] };
+      e.img.decoding = 'async';
+      e.img.onload = function () {
+        var go = function () {
+          e.ready = true;
+          var w = e.waiting; e.waiting = [];
+          for (var i = 0; i < w.length; i++) w[i].done(e.img);
+        };
+        // Decode before the first paint so the first frame is smooth.
+        if (e.img.decode) e.img.decode().then(go, go); else go();
+      };
+      e.img.onerror = function () {
+        e.failed = true;
+        var w = e.waiting; e.waiting = [];
+        for (var i = 0; i < w.length; i++) w[i].fail();
+      };
+      e.img.src = src;
+    }
+    e.users++;
+    if (e.ready) done(e.img);
+    else if (e.failed) fail();
+    else e.waiting.push({ done: done, fail: fail });
+  }
+
+  function releaseImage(src) {
+    var e = images[src];
+    if (!e) return;
+    e.users--;
+    if (e.users > 0) return;
+    // Nobody is using it: drop it so the browser can free the memory.
+    e.img.onload = e.img.onerror = null;
+    e.img.src = BLANK;
+    delete images[src];
+  }
+
   function SayariiMap(el) {
     var d = el.dataset;
     var touch = isTouchDevice();
@@ -164,45 +208,60 @@
     this.watchVisibility();
   }
 
-  // Download the image only once the map is on (or near) the screen.
+  // Load the image when the map comes within reach of the screen, and let go of it when the
+  // map is far away (after a short pause, so quick scrolling back and forth doesn't reload).
   SayariiMap.prototype.watchVisibility = function () {
     var self = this;
     if (!this.src) return;
     if (!('IntersectionObserver' in window)) { this.load(); return; }
     var io = new IntersectionObserver(function (entries) {
-      for (var i = 0; i < entries.length; i++) {
-        if (entries[i].isIntersecting) { io.disconnect(); self.load(); return; }
-      }
-    }, { rootMargin: '400px 0px' });
+      var near = false;
+      for (var i = 0; i < entries.length; i++) if (entries[i].isIntersecting) near = true;
+      clearTimeout(self._unloadT);
+      if (near) self.load();
+      else self._unloadT = setTimeout(function () { self.unload(); }, 2000);
+    }, { rootMargin: '1200px 0px' });
     io.observe(this.el);
   };
 
   SayariiMap.prototype.load = function () {
-    if (this.img) return;
-    var self = this, d = this.el.dataset;
-    var img = this.img = new Image();
-    img.decoding = 'async';
-    img.onload = function () {
-      // Decode before the first paint so the first frame is smooth.
-      var go = function () {
-        self.nw = img.naturalWidth;
-        self.nh = img.naturalHeight;
-        self.msg.style.display = 'none';
-        self.ready = true;
-        self.tooBig = self.nw * self.nh > LARGE_PIXELS;
-        if (self.tooBig && window.console) {
-          console.warn('Sayarii Map Viewer: ' + self.src + ' is ' + self.nw + ' x ' + self.nh +
-            ' pixels. Maps over about 40 megapixels may struggle on phones and tablets; add a smaller data-src-mobile copy.');
-        }
-        self.resize();
-        self.place();
-      };
-      if (img.decode) img.decode().then(go, go); else go();
-    };
-    img.onerror = function () {
+    if (this.holding) return;
+    var self = this, src = this.src;
+    this.holding = true;
+    this.msg.textContent = 'Loading map\u2026';
+    this.msg.style.display = '';
+    acquireImage(src, function (img) {
+      if (!self.holding || self.src !== src) return;
+      self.img = img;
+      self.nw = img.naturalWidth;
+      self.nh = img.naturalHeight;
+      self.msg.style.display = 'none';
+      self.ready = true;
+      self.tooBig = self.nw * self.nh > LARGE_PIXELS;
+      if (self.tooBig && window.console && !self.warned) {
+        self.warned = true;
+        console.warn('Sayarii Map Viewer: ' + src + ' is ' + self.nw + ' x ' + self.nh +
+          ' pixels. Maps over about 40 megapixels may struggle on phones and tablets; add a smaller data-src-mobile copy.');
+      }
+      self.resize();
+      self.place();
+    }, function () {
       self.msg.textContent = 'Could not load map image. Check the data-src address.';
-    };
-    img.src = this.src;
+    });
+  };
+
+  // Let go of the image (keeping the current view) while the map is far off screen.
+  SayariiMap.prototype.unload = function () {
+    if (!this.holding || this.el.classList.contains('sm-full')) return;
+    if (this.ready && this.placed) this.saved = this.current();
+    this.stopTween();
+    this.holding = false;
+    this.ready = false;
+    this.placed = false;
+    this.img = null;
+    releaseImage(this.src);
+    // Shrink the canvas too, so it holds no memory while away.
+    this.canvas.width = 1; this.canvas.height = 1;
   };
 
   // Apply the starting view the first time the map has both its image and a real size.
@@ -211,7 +270,8 @@
     var s = this.size();
     if (!s.w || !s.h) return;
     this.placed = true;
-    this.goHome(false);
+    if (this.saved) { var v = this.saved; this.saved = null; this.setView(v, false); }
+    else this.goHome(false);
   };
 
   // Turns data-zoom / data-center into { zoom, px, py } (px, py as 0-1 fractions of the image), or null.

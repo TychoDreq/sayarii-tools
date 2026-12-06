@@ -14,7 +14,7 @@ Open `demo.html` in a browser to try it.
      data-src="/application/files/xxxx/your-map.jpg"
      data-height="600px"
      data-alt="Map of the Bara Kusini"></div>
-<script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v7/map-viewer/sayarii-map.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v8/map-viewer/sayarii-map.js"></script>
 ```
 
 With several maps on one page, include the `<script>` line only once.
@@ -48,7 +48,7 @@ The viewer paints the map onto a screen-sized canvas, copying only the part of t
 
 For very large maps, add a smaller copy for phones and tablets with `data-src-mobile`. Computers get the full image, phones and tablets the smaller one. Make it the **same shape** as the main image (just scaled down, for example 2731 × 4096 from 4096 × 6144), so starting views and grid cells land in the same place on both. Keep it under about 16 MP.
 
-Each map's image downloads only when the map scrolls near the screen. Pages with several maps stay light, and a map hidden with `display: none` (for example, a theme's responsive hide classes) never downloads its image.
+Each map's image downloads only when the map scrolls near the screen. **Maps that use the same image share one copy in memory**, so several views of the same map cost about the same as one. A map scrolled far off screen lets go of its image after a moment and picks up where it was when you scroll back (the browser's cache makes that quick). Pages with several maps stay light, and a map hidden with `display: none` (for example, a theme's responsive hide classes) never downloads its image.
 
 ## Matching a grid drawn on the map
 
@@ -90,6 +90,7 @@ Values can be `px` or `%`. Pixels are measured on the image that's loaded, so **
 
 ## Versions
 
+- **v8:** maps using the same image share one copy; maps far off screen release their image and restore their view when you return
 - **v7:** `data-grid-offset` slides the grid by a fraction of a square without resizing it
 - **v6:** `data-grid-inset` lines the grid up with one drawn on the map
 - **v5:** `data-src-mobile` loads a smaller copy of the map on phones and tablets
