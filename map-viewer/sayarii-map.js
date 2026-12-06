@@ -1,5 +1,5 @@
 /*!
- * Sayarii Map Viewer v6
+ * Sayarii Map Viewer v7
  * Drop-in zoomable / pannable image map. No dependencies.
  * https://github.com/TychoDreq/sayarii-tools
  *
@@ -17,9 +17,11 @@
  *        data-grid-show="true"      (optional, show the grid when the map loads)
  *        data-grid-inset="0.3%"     (optional, where the grid sits inside the image: one value for all sides,
  *                                    two for "across down", four for "left top right bottom"; % or px)
+ *        data-grid-offset="50% 0%"  (optional, slides the grid without resizing it, in % of one square:
+ *                                    across then down; one value moves both)
  *        data-setup="true"          (optional, shows the current view's code to copy; remove when done)
  *        data-alt="Map of the Bara Kusini"></div>
- *   <script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v6/map-viewer/sayarii-map.js"><\/script>
+ *   <script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v7/map-viewer/sayarii-map.js"><\/script>
  *
  * Any number of maps per page. Each .sayarii-map element becomes its own viewer.
  *
@@ -129,6 +131,9 @@
     var g = /^\s*(\d+)\s*[x\u00d7,]\s*(\d+)\s*$/i.exec(d.grid || '');
     this.grid = g ? { cols: Math.max(1, +g[1]), rows: Math.max(1, +g[2]) } : null;
     this.inset = parseInset(d.gridInset);
+    // Offset in fractions of one square, across and down.
+    var off = (d.gridOffset || '').trim().split(/[\s,]+/).filter(Boolean).map(function (t) { return (parseFloat(t) || 0) / 100; });
+    this.offset = { x: off.length ? off[0] : 0, y: off.length > 1 ? off[1] : (off.length ? off[0] : 0) };
 
     // Starting view.
     this.home = this.parseView(d.zoom, d.center);
@@ -377,27 +382,45 @@
     return a;
   };
 
+  // Where square A1 starts and how big a square is, as 0-1 fractions of the image.
+  SayariiMap.prototype.gridLayout = function () {
+    var a = this.gridArea(), g = this.grid || { cols: 10, rows: 10 };
+    var cw = (a.x1 - a.x0) / g.cols, ch = (a.y1 - a.y0) / g.rows;
+    return { x0: a.x0 + this.offset.x * cw, y0: a.y0 + this.offset.y * ch, cw: cw, ch: ch, cols: g.cols, rows: g.rows };
+  };
+
   SayariiMap.prototype.drawGrid = function (s) {
-    var ctx = this.ctx, g = this.grid, k = this.scale, a = this.gridArea();
-    var W = (a.x1 - a.x0) * this.nw * k, H = (a.y1 - a.y0) * this.nh * k;
-    var cw = W / g.cols, ch = H / g.rows, ox = this.x + a.x0 * this.nw * k, oy = this.y + a.y0 * this.nh * k;
+    var ctx = this.ctx, k = this.scale, L = this.gridLayout();
+    var IW = this.nw * k, IH = this.nh * k;           // image size on screen
+    var cw = L.cw * IW, ch = L.ch * IH;               // square size on screen
+    var ox = this.x + L.x0 * IW, oy = this.y + L.y0 * IH; // top-left of A1 on screen
+    // Lines stay inside the image (and the inset area, if one is set).
+    var A = this.gridArea();
+    var left = Math.max(0, this.x + A.x0 * IW), right = Math.min(s.w, this.x + A.x1 * IW);
+    var top = Math.max(0, this.y + A.y0 * IH), bottom = Math.min(s.h, this.y + A.y1 * IH);
+    if (right <= left || bottom <= top || cw < 3 || ch < 3) return;
     var i, j, X, Y;
 
     ctx.beginPath();
-    for (i = 0; i <= g.cols; i++) { X = Math.round(ox + i * cw) + 0.5; if (X >= -2 && X <= s.w + 2) { ctx.moveTo(X, Math.max(0, oy)); ctx.lineTo(X, Math.min(s.h, oy + H)); } }
-    for (j = 0; j <= g.rows; j++) { Y = Math.round(oy + j * ch) + 0.5; if (Y >= -2 && Y <= s.h + 2) { ctx.moveTo(Math.max(0, ox), Y); ctx.lineTo(Math.min(s.w, ox + W), Y); } }
+    for (i = Math.ceil((left - ox) / cw); ox + i * cw <= right + 0.5; i++) {
+      X = Math.round(ox + i * cw) + 0.5; ctx.moveTo(X, top); ctx.lineTo(X, bottom);
+    }
+    for (j = Math.ceil((top - oy) / ch); oy + j * ch <= bottom + 0.5; j++) {
+      Y = Math.round(oy + j * ch) + 0.5; ctx.moveTo(left, Y); ctx.lineTo(right, Y);
+    }
     ctx.strokeStyle = 'rgba(255,250,240,.7)'; ctx.lineWidth = 3; ctx.stroke();
     ctx.strokeStyle = 'rgba(43,33,24,.75)'; ctx.lineWidth = 1; ctx.stroke();
 
-    // Labels in the top-left corner of each visible cell.
+    // Labels in the top-left corner of each visible square (A1 to the last column and row).
+    if (cw < 28 || ch < 20) return;
     ctx.font = '600 12px system-ui, -apple-system, "Segoe UI", sans-serif';
     ctx.textBaseline = 'top';
-    var c0 = Math.max(0, Math.floor(-ox / cw)), c1 = Math.min(g.cols - 1, Math.floor((s.w - ox) / cw));
-    var r0 = Math.max(0, Math.floor(-oy / ch)), r1 = Math.min(g.rows - 1, Math.floor((s.h - oy) / ch));
-    if (cw < 28 || ch < 20) return; // cells too small to label
+    var c0 = Math.max(0, Math.floor((left - ox) / cw)), c1 = Math.min(L.cols - 1, Math.floor((right - ox) / cw));
+    var r0 = Math.max(0, Math.floor((top - oy) / ch)), r1 = Math.min(L.rows - 1, Math.floor((bottom - oy) / ch));
     for (j = r0; j <= r1; j++) {
       for (i = c0; i <= c1; i++) {
         var t = colName(i) + (j + 1), lx = ox + i * cw + 1, ly = oy + j * ch + 1;
+        if (lx < left - 1 || ly < top - 1) continue;
         var tw = ctx.measureText(t).width;
         ctx.fillStyle = 'rgba(255,250,240,.85)';
         ctx.fillRect(lx, ly, tw + 10, 18);
@@ -422,11 +445,10 @@
     var z = round1(v.zoom), x = round1(v.px * 100), y = round1(v.py * 100);
     var cell = '';
     if (this.grid) {
-      var a = this.gridArea();
-      var fx = (v.px - a.x0) / (a.x1 - a.x0), fy = (v.py - a.y0) / (a.y1 - a.y0);
-      if (fx >= 0 && fx < 1 && fy >= 0 && fy < 1) {
-        cell = colName(Math.floor(fx * this.grid.cols)) + (Math.floor(fy * this.grid.rows) + 1);
-      } else cell = 'outside grid';
+      var G = this.gridLayout();
+      var ci = Math.floor((v.px - G.x0) / G.cw), ri = Math.floor((v.py - G.y0) / G.ch);
+      if (ci >= 0 && ci < G.cols && ri >= 0 && ri < G.rows) cell = colName(ci) + (ri + 1);
+      else cell = 'outside grid';
     }
     this.setupText.textContent = 'Setup: centre ' + (cell ? cell + ' \u00b7 ' : '') + x + '%, ' + y + '% \u00b7 zoom ' + z;
     this.setupCode.textContent = 'data-zoom="' + z + '" data-center="' + x + ',' + y + '"';
@@ -491,10 +513,8 @@
     if (!this.ready) return;
     var self = this;
     if (v.cell) {
-      var a = this.gridArea(), c = v.cell;
-      v = { zoom: v.zoom,
-        px: a.x0 + (c.col + 0.5) / c.cols * (a.x1 - a.x0),
-        py: a.y0 + (c.row + 0.5) / c.rows * (a.y1 - a.y0) };
+      var G = this.gridLayout(), c = v.cell;
+      v = { zoom: v.zoom, px: G.x0 + (c.col + 0.5) * G.cw, py: G.y0 + (c.row + 0.5) * G.ch };
     }
     function change() {
       var s = self.size(), L = self.limits();

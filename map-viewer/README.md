@@ -14,7 +14,7 @@ Open `demo.html` in a browser to try it.
      data-src="/application/files/xxxx/your-map.jpg"
      data-height="600px"
      data-alt="Map of the Bara Kusini"></div>
-<script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v6/map-viewer/sayarii-map.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/TychoDreq/sayarii-tools@v7/map-viewer/sayarii-map.js"></script>
 ```
 
 With several maps on one page, include the `<script>` line only once.
@@ -33,6 +33,7 @@ With several maps on one page, include the `<script>` line only once.
 | `data-center` | middle | Starting centre: a grid cell (`"F7"`) or percent across, down (`"62,40"`) |
 | `data-grid` | none | Adds a grid of columns × rows (`"12x8"` = columns A–L, rows 1–8) and a grid button |
 | `data-grid-show` | off | `"true"` shows the grid when the map loads |
+| `data-grid-offset` | none | Slides the grid without resizing it, in % of one square (`"50%"`, or `"50% 25%"` for across and down) |
 | `data-grid-inset` | none | Where the grid sits inside the image, to line it up with a grid drawn on the map (see below) |
 | `data-setup` | off | `"true"` turns on setup mode (see below) |
 | `data-alt` | `Map` | Description for screen readers |
@@ -51,7 +52,14 @@ Each map's image downloads only when the map scrolls near the screen. Pages with
 
 ## Matching a grid drawn on the map
 
-If the map has its own grid inside a border, set `data-grid` to the same columns × rows and use `data-grid-inset` to say how far the grid starts from the image's edges:
+**If the drawn squares are the right size but sit between the viewer's lines,** slide the grid with `data-grid-offset`, measured in % of one square:
+
+- `data-grid-offset="50%"`: half a square across and down
+- `data-grid-offset="50% 0%"`: half a square across only
+
+**If the drawn grid stops short of the image edges** (a border around it), use `data-grid-inset` to shrink the grid to fit inside the border. The two can be combined.
+
+For an inset, set `data-grid` to the same columns × rows and use `data-grid-inset` to say how far the grid starts from the image's edges:
 
 - `data-grid-inset="50px"`: the same on all four sides
 - `data-grid-inset="50px 40px"`: across (left and right), then down (top and bottom)
@@ -82,6 +90,7 @@ Values can be `px` or `%`. Pixels are measured on the image that's loaded, so **
 
 ## Versions
 
+- **v7:** `data-grid-offset` slides the grid by a fraction of a square without resizing it
 - **v6:** `data-grid-inset` lines the grid up with one drawn on the map
 - **v5:** `data-src-mobile` loads a smaller copy of the map on phones and tablets
 - **v4:** canvas drawing: full zoom on phones and tablets with large maps (up to about 40 MP); images load only when the map is near the screen; sharper, smoother zoom animation
